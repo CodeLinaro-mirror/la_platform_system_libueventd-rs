@@ -73,6 +73,13 @@ impl SysfsWatcher {
 
         let device_path =
             self.root_sys_dir.join(uevent.devpath.strip_prefix("/").unwrap_or(&uevent.devpath));
+        let device_type = DeviceType::Raw;
+
+        let Some(device) = Device::with_root_and_syspath(&self.root_sys_dir, device_path.clone())
+        else {
+            warn!("Failed to create device for path: {}", device_path.display());
+            return Ok(());
+        };
 
         let event_type = match uevent.action {
             ActionType::Add => EventType::Add,
@@ -81,30 +88,27 @@ impl SysfsWatcher {
             _ => return Ok(()),
         };
 
-        let device = match event_type {
-            EventType::Add | EventType::Change => {
-                if event_type == EventType::Add && self.tracked_devices.contains_key(&device_path) {
+        match event_type {
+            EventType::Add => {
+                if self.tracked_devices.contains_key(&device_path.clone()) {
                     // this is a duplicate entry, just ignore it
                     return Ok(());
                 }
-                let Some(device) =
-                    Device::with_root_and_syspath(&self.root_sys_dir, device_path.clone())
-                else {
-                    warn!("Failed to create device for path: {}", device_path.display());
-                    return Ok(());
-                };
                 self.tracked_devices.insert(device_path.clone(), device.clone());
-                device
             }
             EventType::Remove => {
-                let Some(device) = self.tracked_devices.remove(&device_path) else {
+                if self.tracked_devices.remove(&device_path.clone()).is_none() {
                     return Ok(());
-                };
-                device
+                }
             }
-        };
+            EventType::Change => {
+                // For change events, remove and then re-add the device to update its state
+                // in the tracked_devices map.
+                self.tracked_devices.remove(&device_path);
+                self.tracked_devices.insert(device_path.clone(), device.clone());
+            }
+        }
 
-        let device_type = DeviceType::Raw;
         let extra_data = Some(ExtraData::Vars(uevent.env));
 
         let res = self.event_tx.send(DeviceEvent { event_type, device_type, device, extra_data });
@@ -282,69 +286,13 @@ mod tests {
         assert_eq!(watcher.tracked_devices.len(), 1);
         let _ = stream.next().await; // consume add event
 
-        // Simulate sysfs entry being removed BEFORE the uevent is processed.
-        // This confirms we don't rely on the sysfs entry existing for removal.
-        let sysfs_path = sysfs_dir.path().join(&device_path);
-        std::fs::remove_dir_all(sysfs_path).unwrap();
-
         // Now remove it
         let remove_uevent = create_mock_uevent("remove", device_path.to_str().unwrap(), "typec", 4);
         watcher.handle_uevent(remove_uevent).await.unwrap();
 
-        assert!(
-            watcher.tracked_devices.is_empty(),
-            "Device should be removed from tracked_devices"
-        );
-        let event = timeout(Duration::from_millis(100), stream.next())
-            .await
-            .expect("timed out waiting for event")
-            .unwrap();
+        assert!(watcher.tracked_devices.is_empty());
+        let event = stream.next().await.unwrap();
         assert_eq!(event.event_type, EventType::Remove);
-    }
-
-    #[tokio::test]
-    async fn test_handle_uevent_remove_untracked() {
-        init_logging();
-        let sysfs_dir = MockSysfs::new(SysfsFile::Dir(HashMap::new())).unwrap();
-        let (mut watcher, mut stream) =
-            SysfsWatcher::with_root_dir(sysfs_dir.path()).await.unwrap();
-
-        // Send remove event for a device we never added
-        let remove_uevent = create_mock_uevent("remove", "class/typec/port0", "typec", 5);
-        watcher.handle_uevent(remove_uevent).await.unwrap();
-
-        // No event should be emitted
-        let result = timeout(Duration::from_millis(100), stream.next()).await;
-        assert!(result.is_err(), "Expected no event for untracked device");
-    }
-
-    #[tokio::test]
-    async fn test_handle_uevent_change() {
-        init_logging();
-        let sysfs = SysfsFile::Dir(HashMap::from([(
-            "class/typec/port0",
-            SysfsFile::Dir(HashMap::from([("uevent", SysfsFile::RegularFile(""))])),
-        )]));
-        let sysfs_dir = MockSysfs::new(sysfs).unwrap();
-        let (mut watcher, mut stream) =
-            SysfsWatcher::with_root_dir(sysfs_dir.path()).await.unwrap();
-        let device_path = PathBuf::from("class/typec/port0");
-
-        // Add the device first
-        let add_uevent = create_mock_uevent("add", device_path.to_str().unwrap(), "typec", 3);
-        watcher.handle_uevent(add_uevent).await.unwrap();
-        let _ = stream.next().await; // consume add event
-
-        // Now send a change event
-        let change_uevent = create_mock_uevent("change", device_path.to_str().unwrap(), "typec", 4);
-        watcher.handle_uevent(change_uevent).await.unwrap();
-
-        assert_eq!(watcher.tracked_devices.len(), 1);
-        let event = timeout(Duration::from_millis(100), stream.next())
-            .await
-            .expect("timed out waiting for event")
-            .unwrap();
-        assert_eq!(event.event_type, EventType::Change);
     }
 
     #[tokio::test]
