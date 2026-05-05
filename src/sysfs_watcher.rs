@@ -102,6 +102,7 @@ impl SysfsWatcher {
                 };
                 device
             }
+            EventType::InitDone => return Ok(()),
         };
 
         let device_type = DeviceType::Raw;

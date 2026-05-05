@@ -54,6 +54,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             EventType::Add => "+",
             EventType::Remove => "-",
             EventType::Change => "c",
+            EventType::InitDone => "I",
         };
 
         let extra_data = match event.extra_data {

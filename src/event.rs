@@ -27,6 +27,8 @@ pub enum EventType {
     Remove,
     /// A device is being changed.
     Change,
+    /// Initial enumeration is complete.
+    InitDone,
 }
 
 /// Enum representing the type of device an event concerns. It will also

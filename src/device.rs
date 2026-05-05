@@ -27,6 +27,12 @@ pub struct FilesystemAttributeMap {
     dir_path: PathBuf,
 }
 
+impl Default for FilesystemAttributeMap {
+    fn default() -> Self {
+        FilesystemAttributeMap { dir_path: PathBuf::new() }
+    }
+}
+
 impl FilesystemAttributeMap {
     fn new<P: AsRef<Path>>(dir_path: P) -> Option<FilesystemAttributeMap> {
         if !dir_path.as_ref().is_dir() {
@@ -117,6 +123,16 @@ pub struct Device {
 
     /// Interface to allow getting and setting sysfs attributes.
     sysattrs: FilesystemAttributeMap,
+}
+
+impl Default for Device {
+    fn default() -> Self {
+        Device {
+            sysfs_root: PathBuf::new(),
+            sysfs_path: PathBuf::new(),
+            sysattrs: FilesystemAttributeMap::default(),
+        }
+    }
 }
 
 impl Device {

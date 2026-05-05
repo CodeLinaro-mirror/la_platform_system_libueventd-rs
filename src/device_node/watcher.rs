@@ -73,6 +73,14 @@ impl Watcher {
         // Check for existing devices and dirs.
         watcher.enumerate_root_dir().await;
 
+        // Signal that initial enumeration is done.
+        let _ = watcher.event_tx.send(DeviceEvent {
+            event_type: EventType::InitDone,
+            device_type: DeviceType::Raw,
+            device: Device::default(),
+            extra_data: None,
+        });
+
         Ok((watcher, UnboundedReceiverStream::new(event_rx)))
     }
 
@@ -229,5 +237,29 @@ impl EnumeratorAsyncDelegate for Watcher {
 
     async fn on_device<P: AsRef<Path> + Send>(&mut self, path: P) {
         self.handle_device_event(EventMask::CREATE, path).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::time::{timeout, Duration};
+
+    #[tokio::test]
+    async fn test_watcher_sends_init_done() {
+        let dev_dir = tempfile::tempdir().unwrap();
+        let sys_dir = tempfile::tempdir().unwrap();
+
+        let (_watcher, mut stream) =
+            Watcher::with_root_dirs(dev_dir.path(), sys_dir.path()).await.unwrap();
+
+        // We should receive InitDone event immediately (since dev_dir is empty)
+        let event = timeout(Duration::from_millis(100), stream.next())
+            .await
+            .expect("timed out waiting for InitDone event")
+            .unwrap();
+
+        assert_eq!(event.event_type, EventType::InitDone);
+        assert_eq!(event.device_type, DeviceType::Raw);
     }
 }
