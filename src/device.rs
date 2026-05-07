@@ -22,15 +22,9 @@ use std::path::{Path, PathBuf};
 
 /// Represents a directory within sysfs that can be queried (by reading
 /// files) for attributes of a device.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Default)]
 pub struct FilesystemAttributeMap {
     dir_path: PathBuf,
-}
-
-impl Default for FilesystemAttributeMap {
-    fn default() -> Self {
-        FilesystemAttributeMap { dir_path: PathBuf::new() }
-    }
 }
 
 impl FilesystemAttributeMap {
@@ -112,7 +106,7 @@ pub enum DeviceNumber {
 /// to create device objects through a variety of different identification
 /// mechanisms, perform operations on the device tree, and work with device
 /// attributes.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Default)]
 pub struct Device {
     /// Root directory of sysfs filesystem. Typically this is simply `/sys`
     /// but it may be something else in unit tests.
@@ -123,16 +117,6 @@ pub struct Device {
 
     /// Interface to allow getting and setting sysfs attributes.
     sysattrs: FilesystemAttributeMap,
-}
-
-impl Default for Device {
-    fn default() -> Self {
-        Device {
-            sysfs_root: PathBuf::new(),
-            sysfs_path: PathBuf::new(),
-            sysattrs: FilesystemAttributeMap::default(),
-        }
-    }
 }
 
 impl Device {
