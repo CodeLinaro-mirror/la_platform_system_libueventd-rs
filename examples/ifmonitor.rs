@@ -19,10 +19,10 @@ use std::error::Error;
 
 use log::{info, warn};
 use tokio_stream::StreamExt;
-use ueventd::event::{DeviceType, EventType};
+use ueventd::event::{DeviceType, EventType, ExtraData};
 use ueventd::net_interface::NetInterfaceWatcher;
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let (mut watcher, mut events) = NetInterfaceWatcher::new().await?;
 
@@ -53,8 +53,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
         let event_type = match event.event_type {
             EventType::Add => "+",
             EventType::Remove => "-",
+            EventType::Change => "c",
+            EventType::InitDone => "I",
         };
 
-        println!("{event_type} {index:>4} {name}");
+        let extra_data = match event.extra_data {
+            Some(ExtraData::AddressAdded(addr)) => format!(" added address {}", addr),
+            Some(ExtraData::AddressRemoved(addr)) => format!(" removed address {}", addr),
+            Some(_) => " <unexpected extra data>".to_owned(),
+            None => String::new(),
+        };
+
+        println!("{event_type} {index:>4} {name}{extra_data}");
     }
 }
